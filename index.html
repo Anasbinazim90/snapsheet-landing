@@ -153,6 +153,10 @@
   }
   .form-done.show { display: flex; }
   .form-done .tick { width: 22px; height: 22px; flex: none; color: var(--ok); }
+  .form-err { margin-top: 12px; font-size: .86rem; font-weight: 500; color: #c0392b; }
+  @media (prefers-color-scheme: dark) { .form-err { color: #ff9086; } }
+  :root[data-theme="light"] .form-err { color: #c0392b; }
+  :root[data-theme="dark"] .form-err { color: #ff9086; }
 
   /* ---------- demo card ---------- */
   .demo {
@@ -501,43 +505,71 @@
 </footer>
 
 <script>
-  // Waitlist capture.
-  // To wire a real backend, set ENDPOINT to your Formspree/Tally/webhook URL.
-  // Left null here so the preview shows the success state without a network call.
-  const ENDPOINT = null;
+  // Waitlist capture — posts to Formspree.
+  const ENDPOINT = "https://formspree.io/f/xnjeyqng";
 
   function isEmail(v) { return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v); }
+
+  function showError(form, msg) {
+    let err = form.parentElement.querySelector(".form-err");
+    if (!err) {
+      err = document.createElement("p");
+      err.className = "form-err";
+      err.setAttribute("role", "alert");
+      form.insertAdjacentElement("afterend", err);
+    }
+    err.textContent = msg;
+    err.style.display = "block";
+  }
+  function clearError(form) {
+    const err = form.parentElement.querySelector(".form-err");
+    if (err) err.style.display = "none";
+  }
 
   function handle(formId, doneId) {
     const form = document.getElementById(formId);
     const done = document.getElementById(doneId);
     if (!form) return;
+    const btn = form.querySelector('button[type="submit"]');
+    const input = form.querySelector('input[type="email"]');
+
     form.addEventListener("submit", async (e) => {
       e.preventDefault();
-      const input = form.querySelector('input[type="email"]');
+      clearError(form);
       const email = (input.value || "").trim();
       if (!isEmail(email)) {
         input.focus();
         input.style.borderColor = "var(--accent)";
+        showError(form, "Please enter a valid email address.");
         return;
       }
-      if (ENDPOINT) {
-        try {
-          await fetch(ENDPOINT, {
-            method: "POST",
-            headers: { "Content-Type": "application/json", "Accept": "application/json" },
-            body: JSON.stringify({ email, source: "landing" }),
-          });
-        } catch (_) { /* still show success in preview */ }
-      }
-      form.style.display = "none";
-      done.classList.add("show");
+
+      const label = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = "Joining…";
       try {
-        const key = "snapsheet_waitlist";
-        const list = JSON.parse(localStorage.getItem(key) || "[]");
-        list.push({ email, at: new Date().toISOString() });
-        localStorage.setItem(key, JSON.stringify(list));
-      } catch (_) {}
+        const res = await fetch(ENDPOINT, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "Accept": "application/json" },
+          body: JSON.stringify({ email, _subject: "New SnapSheet waitlist signup" }),
+        });
+        if (!res.ok) {
+          let msg = "Something went wrong. Please try again.";
+          try {
+            const d = await res.json();
+            if (d && Array.isArray(d.errors) && d.errors.length) {
+              msg = d.errors.map((x) => x.message).join(" ");
+            }
+          } catch (_) {}
+          throw new Error(msg);
+        }
+        form.style.display = "none";
+        done.classList.add("show");
+      } catch (err) {
+        btn.disabled = false;
+        btn.textContent = label;
+        showError(form, err.message || "Network error — please try again.");
+      }
     });
   }
 
